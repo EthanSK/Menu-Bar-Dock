@@ -39,6 +39,34 @@ https://www.menubardock.com/appcast.xml
 (Falls back to `https://ethansk.github.io/Menu-Bar-Dock/appcast.xml` if the
 custom domain ever lapses — both point at the same `gh-pages` branch.)
 
+## Local replacement of a development build
+
+Sparkle handles updates for distributed builds. For maintainer-led replacement
+of an existing local installation, use [install-local-app.py](../scripts/install-local-app.py)
+after building and validating the candidate with the same Developer ID and
+Sparkle public key as the installed app. The local installer uses Python 3.10+
+with PyObjC (`Foundation` and `AppKit`).
+
+Maintainers follow the canonical Development Workflow
+[temporary staging for installed apps](<~/.codex/skills/development-workflow/references/macos-app-artifacts.md#temporary-staging-for-installed-apps>)
+and its local-installation checks. Run the normal live-state checks and quit
+Menu Bar Dock normally before invoking the replacement. Pass the exact source
+commit of the current installed build.
+
+```sh
+python3 scripts/install-local-app.py replace "/path/to/signed/Menu Bar Dock.app" \
+  --previous-commit "$installed_source_commit"
+```
+
+The installer owns the replacement at `/Applications/Menu Bar Dock.app` and
+launches it in the background. It retains transaction state in
+`~/Library/Application Support/Menu Bar Dock/Local Install`. If an interruption
+leaves an unverified replacement, recheck live state and quit Menu Bar Dock
+normally before running `python3 scripts/install-local-app.py recover`. Read
+the recovery result before reopening the app. A missing recovery copy requires
+the recorded source commit. Install an older build only for a requested
+downgrade.
+
 ## Required GitHub Actions secrets
 
 Add these in GitHub → repo → Settings → Secrets and variables → Actions:
