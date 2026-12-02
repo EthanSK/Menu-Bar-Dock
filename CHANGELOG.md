@@ -8,6 +8,12 @@ to be manually re-downloaded.
 
 ## [Unreleased]
 
+## [4.8.12] — 2026-12-02
+
+### Changed
+
+- Click the Menu Bar Dock version at the top of an icon’s menu to open Preferences.
+
 ## [4.8.11] — 2026-12-02
 
 ### Added

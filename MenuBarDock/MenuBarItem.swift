@@ -147,9 +147,7 @@ class MenuBarItem {
 		guard let appName = app?.name else { return nil }
 
 		let menuTitle = Constants.App.version.map { "\(Constants.App.name) \($0)" } ?? Constants.App.name
-		let header = NSMenuItem(title: menuTitle, action: nil, keyEquivalent: "")
-		header.isEnabled = false
-		menu.addItem(header)
+		_ = addMenuItem(menu: menu, title: menuTitle, action: #selector(openPreferencesWindow), keyEquivalent: "")
 		menu.addItem(.separator())
 
         if let runningApplication = app?.runningApplication {

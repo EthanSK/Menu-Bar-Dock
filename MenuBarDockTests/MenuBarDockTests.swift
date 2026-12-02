@@ -728,7 +728,15 @@ extension MenuBarDockTests {
         }
     }
 
-    func testIconDropdowns_showRuntimeVersionBeforeExistingActions() throws {
+    private final class PreferencesOpeningDelegate: MenuBarItemDelegate {
+        private(set) var openCount = 0
+
+        func didOpenPreferencesWindow() { openCount += 1 }
+        func didCheckForUpdates() {}
+        func didSetAppOpeningMethod(_ method: AppOpeningMethod?, _ app: OpenableApp) {}
+    }
+
+    func testIconDropdowns_openPreferencesFromTheRuntimeVersionTitle() throws {
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         defer { NSStatusBar.system.removeStatusItem(statusItem) }
 
@@ -745,19 +753,26 @@ extension MenuBarDockTests {
         )
         menuBarItem.update(for: app, appIconSize: 16, slotWidth: 20)
 
+        let delegate = PreferencesOpeningDelegate()
+        menuBarItem.delegate = delegate
+
         let version = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         for isRunning in [true, false] {
             if !isRunning { app.runningApplication = nil }
             let menu = try XCTUnwrap(menuBarItem.makeDropdownMenu())
-            XCTAssertEqual(menu.items.first?.title, "Menu Bar Dock \(version)")
-            XCTAssertNil(menu.items.first?.action)
-            XCTAssertEqual(menu.items.first?.isEnabled, false)
+            let title = try XCTUnwrap(menu.items.first)
+            XCTAssertEqual(title.title, "Menu Bar Dock \(version)")
+            XCTAssertTrue(title.isEnabled)
+            XCTAssertTrue(title.keyEquivalent.isEmpty)
             XCTAssertEqual(menu.items.last?.title, "Quit Menu Bar Dock")
-            let firstAction = menu.items.first { $0.action != nil }
-            XCTAssertEqual(firstAction?.title, isRunning ? "Quit Test App" : "Reveal Test App in Finder")
-            XCTAssertEqual(firstAction?.keyEquivalent, isRunning ? "q" : "r")
-            XCTAssertEqual(menu.items.filter { $0.action != nil }.dropFirst().first?.title,
-                           isRunning ? "Hide Test App" : "Launch Test App")
+            let appActions = menu.items.dropFirst().filter { $0.action != nil }
+            XCTAssertEqual(appActions.first?.title, isRunning ? "Quit Test App" : "Reveal Test App in Finder")
+            XCTAssertEqual(appActions.first?.keyEquivalent, isRunning ? "q" : "r")
+            XCTAssertEqual(appActions.dropFirst().first?.title, isRunning ? "Hide Test App" : "Launch Test App")
+
+            let openCount = delegate.openCount
+            menu.performActionForItem(at: 0)
+            XCTAssertEqual(delegate.openCount, openCount + 1)
         }
     }
 
