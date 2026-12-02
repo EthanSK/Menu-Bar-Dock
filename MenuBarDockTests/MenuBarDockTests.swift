@@ -428,30 +428,6 @@ class MenuBarDockTests: XCTestCase {
         }
     }
 
-    func testRunningAppDropdown_putsQuitActionFirst() {
-        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        defer { NSStatusBar.system.removeStatusItem(statusItem) }
-
-        let dataSource = MenuBarItemDataSourceStub()
-        let menuBarItem = MenuBarItem(statusItem: statusItem, userPrefsDataSource: dataSource)
-        let app = OpenableApp(
-            bundleId: "com.example.TestApp",
-            icon: NSImage(size: NSSize(width: 16, height: 16)),
-            bundleUrl: URL(fileURLWithPath: "/Applications/Test App.app"),
-            name: "Test App",
-            id: "test-app",
-            appOpeningMethod: nil,
-            runningApplication: NSRunningApplication.current
-        )
-        menuBarItem.update(for: app, appIconSize: 16, slotWidth: 20)
-
-        let menu = menuBarItem.makeDropdownMenu()
-
-        XCTAssertEqual(menu?.items.first?.title, "Quit Test App")
-        XCTAssertEqual(menu?.items.first?.keyEquivalent, "q")
-        XCTAssertEqual(menu?.items.dropFirst().first?.title, "Hide Test App")
-    }
-
     // MARK: - reorder(by:unorderedGoTo:) — un-ordered placement (bug fix, voice 4442)
 
     // Minimal Reorderable conformer so we can exercise the generic Array.reorder
@@ -752,6 +728,39 @@ extension MenuBarDockTests {
         }
     }
 
+    func testIconDropdowns_showRuntimeVersionBeforeExistingActions() throws {
+        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        defer { NSStatusBar.system.removeStatusItem(statusItem) }
+
+        let dataSource = MenuBarItemDataSourceStub()
+        let menuBarItem = MenuBarItem(statusItem: statusItem, userPrefsDataSource: dataSource)
+        let app = OpenableApp(
+            bundleId: "com.example.TestApp",
+            icon: NSImage(size: NSSize(width: 16, height: 16)),
+            bundleUrl: URL(fileURLWithPath: "/Applications/Test App.app"),
+            name: "Test App",
+            id: "test-app",
+            appOpeningMethod: nil,
+            runningApplication: NSRunningApplication.current
+        )
+        menuBarItem.update(for: app, appIconSize: 16, slotWidth: 20)
+
+        let version = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        for isRunning in [true, false] {
+            if !isRunning { app.runningApplication = nil }
+            let menu = try XCTUnwrap(menuBarItem.makeDropdownMenu())
+            XCTAssertEqual(menu.items.first?.title, "Menu Bar Dock \(version)")
+            XCTAssertNil(menu.items.first?.action)
+            XCTAssertEqual(menu.items.first?.isEnabled, false)
+            XCTAssertEqual(menu.items.last?.title, "Quit Menu Bar Dock")
+            let firstAction = menu.items.first { $0.action != nil }
+            XCTAssertEqual(firstAction?.title, isRunning ? "Quit Test App" : "Reveal Test App in Finder")
+            XCTAssertEqual(firstAction?.keyEquivalent, isRunning ? "q" : "r")
+            XCTAssertEqual(menu.items.filter { $0.action != nil }.dropFirst().first?.title,
+                           isRunning ? "Hide Test App" : "Launch Test App")
+        }
+    }
+
     func testOpenMenu_keepsItsProcessWhenTheStatusItemIsReusedOrCleared() throws {
         let statusItem = NSStatusBar.system.statusItem(withLength: 20)
         defer { NSStatusBar.system.removeStatusItem(statusItem) }
@@ -762,7 +771,8 @@ extension MenuBarDockTests {
         item.update(for: numberedApp(1, process: originalProcess, method: nil), appIconSize: 16, slotWidth: 20)
         let menu = try XCTUnwrap(item.makeDropdownMenu())
         item.update(for: numberedApp(2, process: replacementProcess, method: nil), appIconSize: 16, slotWidth: 20)
-        menu.performActionForItem(at: 0) // The first command is Quit for the process that was clicked.
+        let quit = try XCTUnwrap(menu.items.firstIndex { $0.keyEquivalent == "q" })
+        menu.performActionForItem(at: quit) // Quit must target the process that was clicked.
         XCTAssertEqual(originalProcess.quitCount, 1)
         XCTAssertEqual(replacementProcess.quitCount, 0)
 

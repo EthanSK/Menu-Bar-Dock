@@ -8,6 +8,12 @@ to be manually re-downloaded.
 
 ## [Unreleased]
 
+## [4.8.11] — 2026-12-02
+
+### Added
+
+- Show the running Menu Bar Dock version at the top of each menu-bar icon’s menu.
+
 ## [4.8.10] — 2026-11-17
 
 ### Fixed

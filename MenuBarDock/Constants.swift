@@ -11,6 +11,7 @@ import Cocoa
 enum Constants {
 	enum App {
 		static let name = "Menu Bar Dock"
+		static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 		static let launcherBundleId = "com.ethansk.MenuBarDockLauncher"
 		static let finderBundleId = "com.apple.finder"
 		static let regularAppsSectionTitle = "Regular Apps"

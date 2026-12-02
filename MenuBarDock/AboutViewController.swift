@@ -36,7 +36,7 @@ class AboutViewController: NSViewController {
 	}
 
 	private func setVersionLabel() {
-		guard let version: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { return }
+		guard let version = Constants.App.version else { return }
 		versionLabel.stringValue = "Version \(version)"
 		// The storyboard frame was sized for the old placeholder text
 		// ("Version 69"). Semver labels such as "Version 4.7.0" are just wide
