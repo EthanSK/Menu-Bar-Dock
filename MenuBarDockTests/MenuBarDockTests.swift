@@ -324,32 +324,6 @@ class MenuBarDockTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: disabledDirectory.path))
     }
 
-    func testDiagnosticsRequireAnExplicitOptIn() throws {
-        let suite = "MenuBarDockTests.DebugLog.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-
-        let directory = try diagnosticDirectory().appendingPathComponent("opt-in")
-        let disabled = DebugLog(logDirectory: directory, defaults: defaults)
-        disabled.log("default off")
-        disabled.flush()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
-
-        defaults.set(true, forKey: "MenuBarDockDebugLogging")
-        let enabled = DebugLog(logDirectory: directory, defaults: defaults)
-        enabled.log("explicit opt-in")
-        enabled.flush()
-        let file = directory.appendingPathComponent("debug.log")
-        let recorded = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(recorded.contains("explicit opt-in"))
-
-        defaults.set(false, forKey: "MenuBarDockDebugLogging")
-        let switchedOff = DebugLog(logDirectory: directory, defaults: defaults)
-        switchedOff.log("explicit opt-out")
-        switchedOff.flush()
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), recorded)
-    }
-
     func testDiagnostics_concurrentLoggingKeepsCompleteTimestampedLines() throws {
         let directory = try diagnosticDirectory()
         let logger = DebugLog(logDirectory: directory, enabled: true)
@@ -829,5 +803,33 @@ extension MenuBarDockTests {
         menu.performActionForItem(at: activate)
         XCTAssertEqual(originalProcess.activationCount, 1)
         XCTAssertEqual(replacementProcess.activationCount, 0)
+    }
+}
+
+extension MenuBarDockTests {
+    func testDiagnosticsRequireAnExplicitOptIn() throws {
+        let suite = "MenuBarDockTests.DebugLog.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let directory = try diagnosticDirectory().appendingPathComponent("opt-in")
+        let disabled = DebugLog(logDirectory: directory, defaults: defaults)
+        disabled.log("default off")
+        disabled.flush()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+
+        defaults.set(true, forKey: "MenuBarDockDebugLogging")
+        let enabled = DebugLog(logDirectory: directory, defaults: defaults)
+        enabled.log("explicit opt-in")
+        enabled.flush()
+        let file = directory.appendingPathComponent("debug.log")
+        let recorded = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(recorded.contains("explicit opt-in"))
+
+        defaults.set(false, forKey: "MenuBarDockDebugLogging")
+        let switchedOff = DebugLog(logDirectory: directory, defaults: defaults)
+        switchedOff.log("explicit opt-out")
+        switchedOff.flush()
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), recorded)
     }
 }
