@@ -8,6 +8,12 @@ to be manually re-downloaded.
 
 ## [Unreleased]
 
+## [4.8.13] — 2026-12-07
+
+### Changed
+
+- Verbose file logging is off until explicitly enabled for debugging.
+
 ## [4.8.12] — 2026-12-02
 
 ### Changed

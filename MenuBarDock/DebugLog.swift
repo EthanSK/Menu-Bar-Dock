@@ -40,11 +40,10 @@
 //
 //  ENABLE / DISABLE
 //  ----------------
-//  Logging is ON by default (Ethan wants to capture repros without fiddling).
-//  It can be turned off by setting the UserDefaults key
-//  `MenuBarDockDebugLogging` to NO (e.g. via:
-//    defaults write com.ethansk.MenuBarDock MenuBarDockDebugLogging -bool NO
-//  ). We read the flag once and cache it; absence of the key == enabled.
+//  Ethan wants verbose logging off until it is needed for debugging.
+//  To capture a repro, enable it and relaunch Menu Bar Dock:
+//    defaults write com.ethansk.MenuBarDock MenuBarDockDebugLogging -bool YES
+//  Set it back to NO and relaunch to stop logging.
 //
 
 import Foundation
@@ -85,7 +84,7 @@ final class DebugLog {
 	// Retention window for the time-based prune.
 	private let maxAgeSeconds: TimeInterval = 24 * 60 * 60 // ~24h
 
-	// UserDefaults key to disable logging (default = enabled when key absent).
+	// UserDefaults opt-in for verbose logging.
 	private static let enabledDefaultsKey = "MenuBarDockDebugLogging"
 
 	// MARK: - State
@@ -120,7 +119,7 @@ final class DebugLog {
 
 	// MARK: - Init
 
-	init(logDirectory: URL? = nil, enabled: Bool? = nil) {
+	init(logDirectory: URL? = nil, enabled: Bool? = nil, defaults: UserDefaults = .standard) {
 		// Resolve ~/Library/Logs/Menu Bar Dock/debug.log
 		let fm = FileManager.default
 		if let logsDir = logDirectory ?? fm.urls(for: .libraryDirectory, in: .userDomainMask).first?
@@ -131,15 +130,7 @@ final class DebugLog {
 			self.logFileURL = nil
 		}
 
-		// Read the enable flag. Key absent => enabled (default ON). Only an
-		// explicit `false` disables logging.
-        if let enabled = enabled {
-            self.isEnabled = enabled
-        } else if UserDefaults.standard.object(forKey: DebugLog.enabledDefaultsKey) == nil {
-			self.isEnabled = true
-		} else {
-			self.isEnabled = UserDefaults.standard.bool(forKey: DebugLog.enabledDefaultsKey)
-		}
+        self.isEnabled = enabled ?? defaults.bool(forKey: Self.enabledDefaultsKey)
 
 		// On launch: ensure the directory exists and prune anything older than
 		// the retention window. Done async on the io queue so init stays cheap.
