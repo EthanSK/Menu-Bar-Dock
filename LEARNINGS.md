@@ -283,3 +283,7 @@ historical trigger. Avoid interpreting virtual-address totals as physical use.
 **Commit:** ee2965e
 **Guard:** Unit tests in MenuBarDockTests.swift cover ordered baseline, .start placement, .end placement, multi-unordered clustering, all-unordered stable order; thorough comments at reorder(by:) + populateApps()
 ---
+
+### Verbose logging is opt-in
+
+`MenuBarDockDebugLogging` is read once at launch. A missing or false value must produce no verbose log or layout diagnostic files. Explicit true is available for a troubleshooting launch. Test the absent setting and both overrides with an isolated defaults suite so tests never change the installed app’s setting.
