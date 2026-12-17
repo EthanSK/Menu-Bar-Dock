@@ -67,6 +67,8 @@ class MenuBarItem {
 		newView.image = displayedIcon
 		newView.wantsLayer = true
 
+        // App-name tooltips can linger at the pointer after the icon changes.
+        // Keep the name on the button for VoiceOver and in the icon’s menu.
         if let instanceNumber = app.instanceNumber {
             let text = String(instanceNumber)
             let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: 10), .foregroundColor: NSColor.white]
@@ -82,10 +84,8 @@ class MenuBarItem {
             badgeView.image = badgeImage
             newView.addSubview(badgeView)
             statusItem.button?.setAccessibilityLabel("\(app.name), instance \(instanceNumber)")
-            statusItem.button?.toolTip = "\(app.name), instance \(instanceNumber)"
         } else {
             statusItem.button?.setAccessibilityLabel(app.name)
-            statusItem.button?.toolTip = app.name
         }
 
 		if let existingSubview = statusItem.button?.subviews.first as? NSImageView {
@@ -101,6 +101,7 @@ class MenuBarItem {
 	func reset() {
 		self.app = nil
         if let button = statusItem.button {
+            button.setAccessibilityLabel(nil)
             for subview in button.subviews {
                 subview.removeFromSuperview()
             }

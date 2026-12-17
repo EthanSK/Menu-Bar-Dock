@@ -8,6 +8,12 @@ to be manually re-downloaded.
 
 ## [Unreleased]
 
+## [4.8.14] — 2026-12-17
+
+### Fixed
+
+- Removed the floating app names that could get stuck by the pointer. You can still find each app’s name in its icon menu or hear it with VoiceOver.
+
 ## [4.8.13] — 2026-12-07
 
 ### Changed

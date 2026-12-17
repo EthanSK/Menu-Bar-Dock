@@ -63,6 +63,30 @@ class MenuBarDockTests: XCTestCase {
         XCTAssertEqual(preferences.appIconSize, 40)
     }
 
+    func testReusedIcon_keepsItsAccessibleNameWithoutFloatingTooltips() throws {
+        let statusItem = NSStatusBar.system.statusItem(withLength: 24)
+        defer { NSStatusBar.system.removeStatusItem(statusItem) }
+        let button = try XCTUnwrap(statusItem.button)
+        let dataSource = MenuBarItemDataSourceStub()
+        let item = MenuBarItem(statusItem: statusItem, userPrefsDataSource: dataSource)
+        let app = numberedApp(2, process: RecordingRunningApplication(), method: nil)
+
+        item.update(for: app, appIconSize: 16, slotWidth: 24)
+        XCTAssertNil(button.toolTip)
+        XCTAssertEqual(button.accessibilityLabel(), "Instance Test, instance 2")
+
+        item.reset()
+        XCTAssertNil(button.toolTip)
+        XCTAssertNotEqual(button.accessibilityLabel(), "Instance Test, instance 2")
+
+        app.name = "Another App"
+        app.instanceNumber = nil
+        item.update(for: app, appIconSize: 16, slotWidth: 24)
+        XCTAssertNil(button.toolTip)
+        XCTAssertEqual(button.accessibilityLabel(), "Another App")
+        XCTAssertNotNil(item.makeDropdownMenu()?.item(withTitle: "Launch Another App"))
+    }
+
     func testSizing_alignsOddSizedArtworkAndBadgeWithoutGrowingImage() {
         let statusItem = NSStatusBar.system.statusItem(withLength: 31)
         defer { NSStatusBar.system.removeStatusItem(statusItem) }
