@@ -86,3 +86,6 @@ Support this project:
   `defaults delete com.ethansk.MenuBarDock` in terminal to delete it properly.
 
 <footer class="site-footer"><a href="https://ethansk.github.io/ethan-setup/">Ethan’s setup</a></footer>
+
+<div data-ethan-footer data-ethan-site="Menu-Bar-Dock"></div>
+<script defer src="https://ethansk.github.io/agentic-system/footer.js"></script>
