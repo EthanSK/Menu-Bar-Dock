@@ -8,6 +8,10 @@ to be manually re-downloaded.
 
 ## [Unreleased]
 
+## [4.8.16] — 2026-12-27
+
+- Use ⌘+, ⌘− or the buttons in Settings to zoom. ⌘0 restores actual size. Menu bar icons keep their own size.
+
 ## [4.8.15] — 2026-12-27
 
 - If macOS can’t open an app or switch to it, Menu Bar Dock briefly explains what to try. Successful launches and cancellations stay quiet.

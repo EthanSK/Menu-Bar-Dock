@@ -198,13 +198,11 @@ extension AppDelegate: MenuBarItemsDelegate {
 			viewController.userPrefsDataSource = userPrefs
 			viewController.delegate = self
 
-			if !preferencesWindow.isVisible == true {
-				preferencesWindow = NSWindow(contentViewController: viewController)
-				preferencesWindow.makeKeyAndOrderFront(self)
+			if !preferencesWindow.isVisible {
+				preferencesWindow = PreferencesWindow(settings: viewController)
 			}
 			preferencesWindow.makeKeyAndOrderFront(self)
 
-			preferencesWindow.minSize = preferencesWindow.frame.size
 			preferencesWindow.windowController?.showWindow(self)
 			NSApp.activate(ignoringOtherApps: true)// stops bugz n shiz i think
 		}
@@ -384,4 +382,75 @@ extension AppDelegate: PreferencesViewControllerDelegate {
 		openableApps.update(runningApps: runningApps, regularApps: regularApps)
 		updateMenuBarItems(reason: "preferences")
 	}
+}
+
+// Text zoom belongs to Preferences. Leave the menu bar icons at their own size.
+private final class PreferencesWindow: NSWindow {
+    private let scroll = NSScrollView()
+    private let reset = NSButton()
+    private let key = "WindowZoomPercent"
+    private var percent = 100
+    private let settings: PreferencesViewController
+
+    init(settings: PreferencesViewController) {
+        self.settings = settings
+        let form = settings.view
+        let size = form.frame.size
+        let height: CGFloat = 40
+        super.init(contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height + height),
+                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                   backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        title = "Menu Bar Dock Settings"
+        contentMinSize = NSSize(width: min(440, size.width), height: min(340, size.height))
+        scroll.frame = NSRect(x: 0, y: height, width: size.width, height: size.height)
+        scroll.autoresizingMask = [.width, .height]
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.allowsMagnification = true
+        scroll.minMagnification = 0.8
+        scroll.maxMagnification = 1.6
+        form.autoresizingMask = []
+        form.frame = NSRect(origin: .zero, size: size)
+        scroll.documentView = form
+        contentView?.addSubview(scroll)
+
+        for (index, entry) in [("−", "Zoom Out", -1), ("100%", "Actual Size", 0), ("+", "Zoom In", 1)].enumerated() {
+            let button = index == 1 ? reset : NSButton()
+            button.frame = NSRect(x: size.width - 192 + CGFloat(index * 60), y: 5, width: 60, height: 30)
+            button.autoresizingMask = [.minXMargin, .maxYMargin]
+            button.bezelStyle = .rounded
+            button.title = entry.0
+            button.toolTip = entry.1
+            button.setAccessibilityLabel(entry.1)
+            button.tag = entry.2
+            button.target = self
+            button.action = #selector(zoomButton(_:))
+            contentView?.addSubview(button)
+        }
+        let saved = UserDefaults.standard.integer(forKey: key)
+        setZoom(saved == 0 ? 100 : saved)
+        NotificationCenter.default.addObserver(self, selector: #selector(magnified),
+            name: NSScrollView.didEndLiveMagnifyNotification, object: scroll)
+        center()
+    }
+
+    @objc private func magnified() { setZoom(Int((scroll.magnification * 100).rounded())) }
+    @objc private func zoomButton(_ sender: NSButton) { setZoom(sender.tag == 0 ? 100 : percent + sender.tag * 10) }
+    private func setZoom(_ value: Int) {
+        percent = min(160, max(80, value))
+        scroll.magnification = CGFloat(percent) / 100
+        reset.title = "\(percent)%"
+        UserDefaults.standard.set(percent, forKey: key)
+    }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if flags == .command || flags == [.command, .shift] {
+            if [24, 69].contains(event.keyCode) || event.characters == "+" { setZoom(percent + 10); return true }
+            if flags == .command && [27, 78].contains(event.keyCode) { setZoom(percent - 10); return true }
+            if flags == .command && [29, 82].contains(event.keyCode) { setZoom(100); return true }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }
