@@ -7,6 +7,15 @@
     <language>en</language>
     <atom:link href="https://www.menubardock.com/appcast.xml" rel="self" type="application/rss+xml" />
     <item>
+      <title>Menu Bar Dock v4.8.15</title>
+      <pubDate>Sun, 27 Dec 2026 00:35:45 +0000</pubDate>
+      <sparkle:version>53</sparkle:version>
+      <sparkle:shortVersionString>4.8.15</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>10.15</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/EthanSK/Menu-Bar-Dock/releases/tag/v4.8.15</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/EthanSK/Menu-Bar-Dock/releases/download/v4.8.15/Menu-Bar-Dock-v4.8.15.zip" length="8316243" type="application/octet-stream" sparkle:version="53" sparkle:shortVersionString="4.8.15" sparkle:edSignature="DCz33YpEV8NG1cUtuyvbf6Q1aajhWYAdo4ZY/13yuxVCQIWVI6rEM8pM3aV256ELnrQNK8iGiEhsqR909OYRDQ==" />
+    </item>
+    <item>
       <title>Menu Bar Dock v4.8.14</title>
       <pubDate>Thu, 17 Dec 2026 14:16:22 +0000</pubDate>
       <sparkle:version>52</sparkle:version>
