@@ -118,9 +118,7 @@ class OpenableApp {
 		if #available(OSX 10.15, *) {
 			let config = NSWorkspace.OpenConfiguration()
 			config.createsNewApplicationInstance = true
-			NSWorkspace.shared.openApplication(at: bundleUrl, configuration: config) { (runningApp, error) in
-				print("openNewAppInstance running app: ", runningApp?.bundleIdentifier ?? "none", "error: ", error ?? "none")
-			}
+			requestLaunch(config)
 		}
 	}
 
@@ -147,24 +145,48 @@ class OpenableApp {
 
         // workaround needed to open Steam, otherwise it opens the app path in Finder
         if bundleId == "com.valvesoftware.steam" {
-            NSWorkspace.shared.launchApplication(withBundleIdentifier: "com.valvesoftware.steam", options: [], additionalEventParamDescriptor: nil, launchIdentifier: nil)
+            launchByIdentifier("com.valvesoftware.steam")
             return
         }
 
 		if #available(OSX 10.15, *) {
 			let config = NSWorkspace.OpenConfiguration()
 			config.activates = true
-			NSWorkspace.shared.openApplication(at: bundleUrl, configuration: config) { (_, _) in
-			}
-		} else if let bundleId = bundleId {
-			NSWorkspace.shared.launchApplication(withBundleIdentifier: bundleId, options: [], additionalEventParamDescriptor: nil, launchIdentifier: nil) // old way
+			requestLaunch(config)
+        } else if let bundleId = bundleId {
+            launchByIdentifier(bundleId)
 		}
 	}
 
+    @available(macOS 10.15, *)
+    private func requestLaunch(_ config: NSWorkspace.OpenConfiguration) {
+        let attempt = LaunchNotice.begin()
+        NSWorkspace.shared.openApplication(at: bundleUrl, configuration: config) { [name] app, error in
+            DispatchQueue.main.async {
+                guard let message = LaunchNotice.failure(name: name, opened: app != nil, error: error as NSError?) else { return }
+                LaunchNotice.show(message, for: attempt)
+            }
+        }
+    }
+
+    private func launchByIdentifier(_ identifier: String) {
+        let attempt = LaunchNotice.begin()
+        if !NSWorkspace.shared.launchApplication(withBundleIdentifier: identifier, options: [],
+                                                 additionalEventParamDescriptor: nil, launchIdentifier: nil) {
+            LaunchNotice.show("Couldn’t open \(name). Try opening it in Finder.", for: attempt)
+        }
+    }
+
 	private func activateApp() {
 		print("Activating app: ", name)
-		guard let runningApp = runningApplication else { return }
-		runningApp.activate(options: [.activateIgnoringOtherApps]) // I removed .activateAllWindows, but if that proves to be a problem, add it back to the options array
+        let attempt = LaunchNotice.begin()
+        guard let runningApp = runningApplication, !runningApp.isTerminated else {
+            LaunchNotice.show("\(name) isn’t running. Choose Launch to open it.", for: attempt)
+            return
+        }
+        if !runningApp.activate(options: [.activateIgnoringOtherApps]) && !runningApp.isActive {
+            LaunchNotice.show("Couldn’t switch to \(name). Try selecting it in the Dock.", for: attempt)
+        }
 	}
 
 	private func showOpeningAppWarningIfNeeded() {
@@ -193,4 +215,90 @@ extension OpenableApp: Reorderable {
 	}
 
 	typealias OrderElement = String
+}
+
+// Menu Bar Dock is the only participant available when a target can't launch.
+// A late completion must never take focus or cover a newer successful launch.
+enum LaunchNotice {
+    private static var current = UUID()
+    private static var panel: NSPanel?
+    private static var started: TimeInterval = 0
+    private static let observers = [
+        NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.willSleepNotification,
+        NSWorkspace.screensDidSleepNotification
+    ].map { name in
+        NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { _ in
+            current = UUID()
+            panel?.orderOut(nil)
+            panel = nil
+            last = nil
+        }
+    }
+    private static var last: (text: String, time: TimeInterval)?
+
+    static func failure(name: String, opened: Bool, error: NSError?) -> String? {
+        guard !opened, let error = error else { return nil }
+        if error.domain == NSCocoaErrorDomain {
+            switch error.code {
+            case NSUserCancelledError: return nil
+            case NSFileNoSuchFileError, NSFileReadNoSuchFileError:
+                return "Can’t find \(name). Check its location in Finder."
+            case NSFileReadNoPermissionError:
+                return "No permission to open \(name). Check Sharing & Permissions in Finder."
+            default: break
+            }
+        }
+        return "Couldn’t open \(name). " + (error.localizedRecoverySuggestion ?? "Try opening it in Finder.")
+    }
+
+    static func begin() -> UUID {
+        _ = observers
+        panel?.orderOut(nil)
+        panel = nil
+        started = ProcessInfo.processInfo.systemUptime
+        current = UUID()
+        return current
+    }
+
+    static func show(_ text: String, for attempt: UUID) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard attempt == current, now - started < 5, let screen = NSScreen.main,
+              let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+              !["com.apple.loginwindow", "com.apple.ScreenSaver.Engine", "com.apple.ScreenSaver"].contains(front),
+              last?.text != text || now - (last?.time ?? 0) >= 5 else { return }
+        last = (text, now)
+        panel?.orderOut(nil)
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.font = .systemFont(ofSize: 15, weight: .medium)
+        label.preferredMaxLayoutWidth = min(420, screen.visibleFrame.width - 72)
+        let size = label.fittingSize
+        label.frame = NSRect(origin: NSPoint(x: 16, y: 12), size: size)
+        let frame = NSRect(x: screen.visibleFrame.midX - size.width / 2 - 16,
+                           y: screen.visibleFrame.maxY - size.height - 42,
+                           width: size.width + 32, height: size.height + 24)
+        let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        window.ignoresMouseEvents = true
+        window.hidesOnDeactivate = false
+        window.level = .floating
+        window.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle, .moveToActiveSpace]
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: frame.size))
+        background.material = .popover
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 14
+        background.layer?.masksToBounds = true
+        background.addSubview(label)
+        window.contentView = background
+        panel = window
+        window.orderFrontRegardless()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak window] in
+            guard let window = window, panel === window else { return }
+            window.orderOut(nil)
+            panel = nil
+        }
+    }
 }

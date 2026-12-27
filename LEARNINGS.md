@@ -1,5 +1,9 @@
 # Learnings
 
+## Handle launch failures at the menu item (2026-12-27)
+
+A missing target cannot present its own error. Check the NSWorkspace completion and the result of activating a specific process. Discard cancelled, superseded and late responses. Keep the notice click-through and nonactivating so typing stays in the current app.
+
 ## Keep app menu actions attached to the clicked process (2026-11-17)
 
 Menu Bar Dock reuses status items when the running-app list changes. A menu can still name the previous app after the slot has been reassigned or cleared. Bind app-specific commands to the app represented by the menu item, including the opening-method submenu. The regression dispatches Quit, Hide and Activate through a native NSMenu after reassigning the slot, using processes that record those actions.

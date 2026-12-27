@@ -10,6 +10,18 @@ import XCTest
 @testable import Menu_Bar_Dock
 
 class MenuBarDockTests: XCTestCase {
+    func testBlockedLaunchFeedbackOnlyForKnownFailures() {
+        let denied = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoPermissionError)
+        let missing = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError)
+        let cancelled = NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)
+        XCTAssertNil(LaunchNotice.failure(name: "App", opened: true, error: denied))
+        XCTAssertNil(LaunchNotice.failure(name: "App", opened: false, error: nil))
+        XCTAssertNil(LaunchNotice.failure(name: "App", opened: false, error: cancelled))
+        XCTAssertTrue(LaunchNotice.failure(name: "App", opened: false, error: denied)!.contains("permission"))
+        XCTAssertTrue(LaunchNotice.failure(name: "App", opened: false, error: missing)!.contains("Finder"))
+        let other = NSError(domain: "test", code: 42)
+        XCTAssertFalse(LaunchNotice.failure(name: "App", opened: false, error: other)!.contains("update"))
+    }
 
     func testSizing_usesTheSharedSizeForDifferentAppsWithoutResizingTheirSourceImages() throws {
         let statusItem = NSStatusBar.system.statusItem(withLength: 30)
