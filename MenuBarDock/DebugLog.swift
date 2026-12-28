@@ -94,7 +94,9 @@ final class DebugLog {
 
 	// Cached enabled flag (read once on init). If logging is disabled every
 	// log() call becomes an early-return no-op for near-zero overhead.
-	private let isEnabled: Bool
+	// Readable so a caller can skip a value it would compute only for a log
+	// line. Nothing else may depend on it. — Claude Fable 5.2
+	let isEnabled: Bool
 
 	// Absolute path to the log file, computed once. nil only if we somehow
 	// can't resolve the user's Library/Logs dir (then logging is a no-op).
@@ -148,9 +150,11 @@ final class DebugLog {
 	// MARK: - Public API
 
 	// Fire-and-forget log of one line. Safe to call from any thread.
-	// `message` should be a single human-readable line; we prepend a timestamp.
-	func log(_ message: String) {
+	// The message should be a single human-readable line; we prepend a timestamp.
+	// Callers still pass a plain string, which is only built when logging is on. — Claude Fable 5.2
+	func log(_ makeMessage: @autoclosure () -> String) {
 		guard isEnabled, let url = logFileURL else { return }
+		let message = makeMessage() // Build it here, on the caller's thread and before the timestamp, as when it arrived already built. The writer queue must never read live app state later.
         let time = Date()
 		ioQueue.async { [weak self] in
 			guard let self = self else { return }
@@ -166,8 +170,10 @@ final class DebugLog {
     /// traverses views, asks AppKit to lay out/display, or captures user content.
     /// Checkpoints are asynchronous best effort: a fatal exit can still beat
     /// queued IO. debug.log plus macOS's .ips report remain complementary evidence.
-    func diagnostic(_ message: String, checkpoint: Bool = false) {
+    /// Callers still pass a plain string, which is only built when logging is on. — Claude Fable 5.2
+    func diagnostic(_ makeMessage: @autoclosure () -> String, checkpoint: Bool = false) {
         guard isEnabled, let url = logFileURL else { return }
+        let message = makeMessage() // Build it before the overload check below, as before, so an enabled run reads the same values at the same moment even when the line is then dropped.
         // If AppKit starts producing a pathological burst, discard diagnostic
         // detail instead of allowing logging closures to grow without bound.
         diagnosticAdmissionLock.lock()

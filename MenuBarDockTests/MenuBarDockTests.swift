@@ -871,3 +871,118 @@ extension MenuBarDockTests {
         XCTAssertNotNil(item.makeDropdownMenu()?.item(withTitle: "Launch Another App"))
     }
 }
+
+// The app delegate rebuilds the running list once per activation or quit, so it asks the handlers to leave that to it. Debug lines are only built while logging is on. — Claude Fable 5.2
+extension MenuBarDockTests {
+    func testRunningApps_leavingTheRefreshToTheCallerDoesNotChangeItsResult() {
+        for direction in [RunningAppsSortingMethod.mostRecentOnRight, .mostRecentOnLeft, .consistent] {
+            for hideActive in [false, true] {
+                let preferences = SnapshotPreferences()
+                preferences.runningAppsSortingMethod = direction
+                preferences.hideActiveAppFromRunningApps = hideActive
+                preferences.maxRunningApps = 2
+                let applications = (0..<4).map { index in
+                    let application = SnapshotRunningApplication()
+                    application.testPID = pid_t(600 + index)
+                    application.testBundleURL = Bundle.main.bundleURL.appendingPathComponent("Deferred\(index).app")
+                    return application
+                }
+                let menuBarOnly = SnapshotRunningApplication()
+                menuBarOnly.testPID = 610
+                menuBarOnly.policy = .accessory
+                let temporary = SnapshotRunningApplication() // A second process of applications[2] that exits while the first stays open.
+                temporary.testPID = 620
+                temporary.testBundleURL = applications[2].testBundleURL
+                // `handled` keeps each handler's own refresh. `deferred` leaves it to the refresh that follows, as the app delegate does.
+                let handled = RunningApps(userPrefsDataSource: preferences, runningApplications: [])
+                let deferred = RunningApps(userPrefsDataSource: preferences, runningApplications: [])
+                let context = "direction=\(direction), hideActive=\(hideActive)"
+                func assertSameList(as untouched: [RunningApp], thenRefreshFrom snapshot: [NSRunningApplication], line: UInt = #line) {
+                    XCTAssertTrue(deferred.apps.elementsEqual(untouched, by: { $0 === $1 }), context, line: line) // A rebuild would have created new entries.
+                    handled.update(runningApplications: snapshot)
+                    deferred.update(runningApplications: snapshot)
+                    XCTAssertEqual(deferred.apps.map { $0.app.processIdentifier }, handled.apps.map { $0.app.processIdentifier }, context, line: line)
+                }
+
+                for activated in applications + [menuBarOnly, applications[0]] {
+                    handled.handleAppActivation(runningApp: activated)
+                    let untouched = deferred.apps
+                    deferred.handleAppActivation(runningApp: activated, refreshApps: false)
+                    assertSameList(as: untouched, thenRefreshFrom: applications)
+                }
+                // The quit callback can still list the exiting process as live. The later refresh sees it terminated.
+                let duringQuit = [temporary] + applications
+                handled.handleAppQuit(runningApp: temporary, runningApplications: duringQuit)
+                var untouched = deferred.apps
+                deferred.handleAppQuit(runningApp: temporary, runningApplications: duringQuit, refreshApps: false)
+                temporary.testTerminated = true
+                assertSameList(as: untouched, thenRefreshFrom: duringQuit)
+                handled.handleAppQuit(runningApp: applications[3], runningApplications: applications)
+                untouched = deferred.apps
+                deferred.handleAppQuit(runningApp: applications[3], runningApplications: applications, refreshApps: false)
+                let remaining = Array(applications.dropLast())
+                assertSameList(as: untouched, thenRefreshFrom: remaining)
+
+                // applications[3] has left the history. applications[0] is the newest and still the active app.
+                let newestOnRight: [pid_t] = hideActive ? [601, 602] : [602, 600]
+                let expected: [RunningAppsSortingMethod: [pid_t]] = [.mostRecentOnRight: newestOnRight, .mostRecentOnLeft: newestOnRight.reversed(), .consistent: [601, 602]]
+                XCTAssertEqual(deferred.apps.map { $0.app.processIdentifier }, expected[direction], context)
+            }
+        }
+    }
+
+    func testActivation_leavingTheRefreshToTheCallerKeepsPinnedInstanceBadgesAndDuplicateHiding() {
+        let first = SnapshotRunningApplication()
+        let second = SnapshotRunningApplication()
+        second.testPID = 102
+        second.launched = Date(timeIntervalSince1970: 200)
+        let snapshot = [first, second]
+        // Follows AppDelegate.appWasActivated with a supplied snapshot and reports each shown entry as "process#badge". — Claude Fable 5.2
+        func shownAfterActivatingSecond(priority: DuplicateAppsPriority, refreshInHandler: Bool) -> [String] {
+            let preferences = SnapshotPreferences()
+            preferences.regularAppsUrls = [Bundle.main.bundleURL]
+            preferences.duplicateAppsPriority = priority
+            let running = RunningApps(userPrefsDataSource: preferences, runningApplications: snapshot)
+            let pinned = RegularApps(userPrefsDataSource: preferences)
+            pinned.update(runningApplications: snapshot) // The pinned entry starts on the first instance.
+            let combined = OpenableApps(userPrefsDataSource: preferences, runningApps: running, regularApps: pinned)
+            running.handleAppActivation(runningApp: second, refreshApps: refreshInHandler)
+            pinned.handleAppActivation(runningApp: second)
+            running.update(runningApplications: snapshot)
+            combined.update(runningApps: running, regularApps: pinned, runningApplications: snapshot)
+            return combined.apps.map { "\($0.runningApplication?.processIdentifier ?? -1)#\($0.instanceNumber ?? 0)" }
+        }
+        // The pinned entry follows the activated instance, and the other instance keeps its own numbered entry.
+        XCTAssertEqual(shownAfterActivatingSecond(priority: .regularApps, refreshInHandler: false), ["102#2", "101#1"])
+        XCTAssertEqual(shownAfterActivatingSecond(priority: .runningApps, refreshInHandler: false), ["101#1", "102#2"])
+        for priority in [DuplicateAppsPriority.regularApps, .runningApps] {
+            XCTAssertEqual(shownAfterActivatingSecond(priority: priority, refreshInHandler: false), shownAfterActivatingSecond(priority: priority, refreshInHandler: true))
+        }
+    }
+
+    func testDebugMessages_areBuiltOnlyWhileLoggingIsOnAndBeforeTheCallReturns() throws {
+        let directory = try diagnosticDirectory()
+        var built = 0
+        var state = "before"
+        func message() -> String {
+            built += 1
+            return "state=\(state)"
+        }
+        let disabled = DebugLog(logDirectory: directory.appendingPathComponent("off"), enabled: false)
+        disabled.log(message())
+        disabled.diagnostic(message(), checkpoint: true)
+        XCTAssertEqual(built, 0)
+
+        let enabledDirectory = directory.appendingPathComponent("on")
+        let enabled = DebugLog(logDirectory: enabledDirectory, enabled: true)
+        enabled.log(message())
+        XCTAssertEqual(built, 1) // Built on the calling thread, not later on the writer queue.
+        enabled.diagnostic(message())
+        XCTAssertEqual(built, 2)
+        state = "after" // Each line records the state at its call, as it did when callers passed a finished string.
+        enabled.flush()
+        let recorded = try String(contentsOf: enabledDirectory.appendingPathComponent("debug.log"), encoding: .utf8)
+        XCTAssertEqual(recorded.components(separatedBy: "state=before").count - 1, 2)
+        XCTAssertFalse(recorded.contains("state=after"))
+    }
+}

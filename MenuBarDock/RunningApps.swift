@@ -62,11 +62,12 @@ class RunningApps {
 		populateApps(runningApplications: runningApplications)
 	}
 
-	func handleAppActivation(runningApp: NSRunningApplication) {
+	/// Records an activation as the active app and, for regular apps, as the most recent in the history. A caller that rebuilds `apps` itself before anything reads it can pass `refreshApps: false`. — Claude Fable 5.2
+	func handleAppActivation(runningApp: NSRunningApplication, refreshApps: Bool = true) {
 		// DEBUG: snapshot ordering BEFORE mutation so the log shows the before->after
 		// transition for each activation (the core thing we need to diagnose a
 		// "wrong order" report). `shortIds` keeps the line readable (app names only).
-		let before = shortIds(ordering)
+		let before = DebugLog.shared.isEnabled ? shortIds(ordering) : "" // Only the log line reads this, so skip parsing every id while logging is off.
 		self.lastActivatedApp = runningApp // authoritative "currently active app" from the activation notification — used by the hide-active-app filter to avoid a racy frontmostApplication read
 		if runningApp.activationPolicy == .regular { // Menu-bar-only apps update active-app truth but must not add invisible entries to recency history.
 			let runningApp = RunningApp(app: runningApp) // to get id
@@ -74,19 +75,20 @@ class RunningApps {
 			self.ordering.append(runningApp.id) // needs this order for it to populate from the most helpful side correctly
 		}
 		DebugLog.shared.log("[ordering] handleAppActivation lastActivated=\(lastActivatedApp?.localizedName ?? "?")  before=\(before)  after=\(shortIds(ordering))")
-		update()
+		if refreshApps { update() }
 	}
 
-	func handleAppQuit(runningApp: NSRunningApplication, runningApplications: [NSRunningApplication] = NSWorkspace.shared.runningApplications) {
+	/// Removes a quit app from the history once no other live process of it remains in `runningApplications`. `refreshApps` works as in `handleAppActivation`. — Claude Fable 5.2
+	func handleAppQuit(runningApp: NSRunningApplication, runningApplications: [NSRunningApplication] = NSWorkspace.shared.runningApplications, refreshApps: Bool = true) {
 		// DEBUG: snapshot ordering before/after handling the quit.
-		let before = shortIds(ordering)
+		let before = DebugLog.shared.isEnabled ? shortIds(ordering) : "" // As in handleAppActivation: only the log line reads this.
 		let runningApp = RunningApp(app: runningApp) // to get id
 		let hasSurvivingProcess = runningApplications.contains { !$0.isTerminated && $0.processIdentifier != runningApp.app.processIdentifier && RunningApp(app: $0).id == runningApp.id }
 		if !hasSurvivingProcess { // A temporary process can quit while the same app stays open; keep its last-used position until the final process exits.
 			self.ordering.removeAll(where: { $0 == runningApp.id })
 		}
 		DebugLog.shared.log("[ordering] handleAppQuit \(hasSurvivingProcess ? "retained" : "removed") id-tail=\(shortId(runningApp.id))  before=\(before)  after=\(shortIds(ordering))")
-		update(runningApplications: runningApplications)
+		if refreshApps { update(runningApplications: runningApplications) }
 	}
 
 	private func populateApps(runningApplications: [NSRunningApplication] = NSWorkspace.shared.runningApplications) {

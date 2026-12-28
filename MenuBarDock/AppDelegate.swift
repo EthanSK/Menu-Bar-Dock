@@ -82,6 +82,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let now = ProcessInfo.processInfo.systemUptime
         guard lastDisplayDiagnosticUptime < 0 || now - lastDisplayDiagnosticUptime >= 0.25 else { return }
         lastDisplayDiagnosticUptime = now
+        guard DebugLog.shared.isEnabled else { return } // The screen description below only feeds the diagnostic line, so skip building it while logging is off.
         let displays = NSScreen.screens.map { screen in
             "id=\(screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] ?? "unknown") frame=\(screen.frame) scale=\(screen.backingScaleFactor)"
         }.joined(separator: "; ")
@@ -217,21 +218,21 @@ extension AppDelegate: AppTrackerDelegate {
 	}
 
 	func appWasActivated(runningApp: NSRunningApplication) {
-		runningApps.handleAppActivation(runningApp: runningApp)
+		runningApps.handleAppActivation(runningApp: runningApp, refreshApps: false) // appActivationChange rebuilds the list from a fresh snapshot once the pinned entry is rebound. A list built here as well was always replaced before anything read it.
 		regularApps.handleAppActivation(runningApp: runningApp)
 
 		appActivationChange(reason: "application-activated")
 	}
 
 	func appWasQuit(runningApp: NSRunningApplication) {
-		runningApps.handleAppQuit(runningApp: runningApp)
+		runningApps.handleAppQuit(runningApp: runningApp, refreshApps: false) // It still judges the surviving process from its own snapshot. Only the list build that appActivationChange replaces is skipped.
 		regularApps.handleAppQuit(runningApp: runningApp)
 
 		appActivationChange(reason: "application-terminated")
 	}
 
 	private func appActivationChange(reason: String) {
-		runningApps.update()
+		runningApps.update() // The one list build per launch, activation or quit: the handlers above leave it to this call, so it must stay.
 		//		regularApps.update() //doesn't make sense to update regular apps based on app activations. we could if we wanted to due to the hot reactive code structure, but best not to.
 		openableApps.update(runningApps: runningApps, regularApps: regularApps)
 

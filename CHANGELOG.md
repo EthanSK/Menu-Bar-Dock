@@ -8,6 +8,10 @@ to be manually re-downloaded.
 
 ## [Unreleased]
 
+## [4.8.17] — 2026-12-28
+
+- Reduce CPU work when switching or quitting apps by rebuilding the running apps list once and skipping debug messages when logging is off.
+
 ## [4.8.16] — 2026-12-27
 
 - Use ⌘+, ⌘− or the buttons in Settings to zoom. ⌘0 restores actual size. Menu bar icons keep their own size.

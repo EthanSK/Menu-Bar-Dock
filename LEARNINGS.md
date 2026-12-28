@@ -75,7 +75,12 @@ reproduced the surviving app becoming oldest or falling outside the running limi
 
 `RunningApps.handleAppQuit` now retains that URL while a different, non-terminated
 process with the same URL survives, following the existing pinned-app quit logic.
-It refreshes from the same snapshot used for that decision. Regression tests cover
+Standalone calls refresh from the same snapshot used for that decision.
+In the app delegate, keep the survival check there but leave list building
+to the fresh read after the pinned entry has been rebound. On both activation
+and quit the earlier list was discarded before use. Keep the full event and
+redraw, since matching app paths can still refer to different click targets.
+Regression tests cover
 both sort directions and Hide active app states, plus final-process removal when
 the exiting process and an already-terminated sibling remain in the snapshot.
 
