@@ -351,7 +351,7 @@ class MenuBarDockTests: XCTestCase {
         })
     }
 
-    private class RecordingRunningApplication: NSRunningApplication, @unchecked Sendable {
+    class RecordingRunningApplication: NSRunningApplication, @unchecked Sendable {
         var activationCount = 0
         var quitCount = 0
         var hideCount = 0
@@ -412,7 +412,7 @@ class MenuBarDockTests: XCTestCase {
         XCTAssertEqual(process.activationCount, 1)
     }
 
-    private final class MenuBarItemDataSourceStub: MenuBarItemDataSource {
+    final class MenuBarItemDataSourceStub: MenuBarItemDataSource {
         let rightClickByDefault = false
 
         func appOpeningMethod(for app: OpenableApp) -> AppOpeningMethod? {

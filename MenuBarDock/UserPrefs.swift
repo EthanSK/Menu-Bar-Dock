@@ -27,11 +27,19 @@ enum UserPrefsDefaultValues {
 }
 
 class UserPrefs {
-    var appIconOverrides: [String: Data] = [:] // Store image copies by app URL, matching existing per-app identity; moving the source image must not break an override.
+    var appIconOverrides: [String: Data] = [:] {
+        didSet { decodedIcons.removeAll() } // Saved PNGs are authoritative, including replacements at the same URL and resets.
+    }
+    private var decodedIcons: [String: NSImage] = [:]
 
     /// Returns the saved icon for both the app list and menu-bar entries.
     func iconOverride(forAppAt url: URL) -> NSImage? {
-        appIconOverrides[url.absoluteString].flatMap { NSImage(data: $0) }
+        let key = url.absoluteString
+        guard let data = appIconOverrides[key] else { return nil }
+        if let icon = decodedIcons[key] { return icon }
+        guard let icon = NSImage(data: data) else { return nil }
+        decodedIcons[key] = icon // Shared read-only, like the pinned file icon. Never resize the source.
+        return icon
     }
 
     // Keep the displayed whole-number setting and AppKit geometry in agreement.

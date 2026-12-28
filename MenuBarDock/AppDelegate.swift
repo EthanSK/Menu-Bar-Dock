@@ -111,7 +111,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
 		openableApps = OpenableApps(userPrefsDataSource: userPrefs, runningApps: runningApps, regularApps: regularApps)
 
-		updateMenuBarItems(reason: "startup")
+		updateMenuBarItems(reason: .startup)
 	}
 
 	func setupLaunchAtLogin() {
@@ -140,7 +140,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 		}
 	}
 
-	private func updateMenuBarItems(reason: String = "model-change") {
+	private func updateMenuBarItems(reason: MenuBarItems.UpdateReason) {
 		menuBarItems.update(openableApps: openableApps, reason: reason)
 	}
 
@@ -214,24 +214,24 @@ extension AppDelegate: AppTrackerDelegate {
 	/// Refreshes running entries and their instance badges without changing recency order.
 	func appWasLaunched(runningApp: NSRunningApplication) {
 		regularApps.update()
-		appActivationChange(reason: "application-launched")
+		appActivationChange(reason: .launch)
 	}
 
 	func appWasActivated(runningApp: NSRunningApplication) {
 		runningApps.handleAppActivation(runningApp: runningApp, refreshApps: false) // appActivationChange rebuilds the list from a fresh snapshot once the pinned entry is rebound. A list built here as well was always replaced before anything read it.
 		regularApps.handleAppActivation(runningApp: runningApp)
 
-		appActivationChange(reason: "application-activated")
+		appActivationChange(reason: .activation)
 	}
 
 	func appWasQuit(runningApp: NSRunningApplication) {
 		runningApps.handleAppQuit(runningApp: runningApp, refreshApps: false) // It still judges the surviving process from its own snapshot. Only the list build that appActivationChange replaces is skipped.
 		regularApps.handleAppQuit(runningApp: runningApp)
 
-		appActivationChange(reason: "application-terminated")
+		appActivationChange(reason: .quit)
 	}
 
-	private func appActivationChange(reason: String) {
+	private func appActivationChange(reason: MenuBarItems.UpdateReason) {
 		runningApps.update() // The one list build per launch, activation or quit: the handlers above leave it to this call, so it must stay.
 		//		regularApps.update() //doesn't make sense to update regular apps based on app activations. we could if we wanted to due to the hot reactive code structure, but best not to.
 		openableApps.update(runningApps: runningApps, regularApps: regularApps)
@@ -381,7 +381,7 @@ extension AppDelegate: PreferencesViewControllerDelegate {
 		runningApps.update()
 		regularApps.update()
 		openableApps.update(runningApps: runningApps, regularApps: regularApps)
-		updateMenuBarItems(reason: "preferences")
+		updateMenuBarItems(reason: .preferences)
 	}
 }
 

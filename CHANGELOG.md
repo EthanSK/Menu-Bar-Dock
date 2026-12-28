@@ -8,6 +8,10 @@ to be manually re-downloaded.
 
 ## [Unreleased]
 
+## [4.8.18] — 2026-12-28
+
+- Reduce CPU use when switching apps by reusing unchanged pinned icons and keeping custom icons in memory.
+
 ## [4.8.17] — 2026-12-28
 
 - Reduce CPU work when switching or quitting apps by rebuilding the running apps list once and skipping debug messages when logging is off.

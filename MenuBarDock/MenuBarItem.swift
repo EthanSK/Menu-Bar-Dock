@@ -24,6 +24,24 @@ class MenuBarItem {
 	private(set) var statusItem: NSStatusItem
 	private(set) var app: OpenableApp?
 
+    // Cache only the appearance of Ethan’s pinned apps. Running icons can change
+    // in place. A slot, bundle URL or image pointer alone cannot identify a drawing.
+    private struct PinnedArtwork: Equatable {
+        let url: URL
+        let source: ObjectIdentifier
+        let representations: [ObjectIdentifier]
+        let sourceSize: NSSize
+        let template: Bool
+        let instance: Int?
+        let iconSize: CGFloat
+        let width: CGFloat
+        let scale: CGFloat
+        let appearance: NSAppearance.Name
+        let appAppearance: NSAppearance.Name
+    }
+    private var artwork: PinnedArtwork?
+    private weak var installedView: NSImageView?
+
 	public var position: CGFloat {
 		return statusItem.button!.superview!.window!.frame.minX
 	}
@@ -41,19 +59,43 @@ class MenuBarItem {
 
 	}
 
-	func update(for app: OpenableApp, appIconSize: CGFloat, slotWidth: CGFloat) {
+	func update(for app: OpenableApp, appIconSize: CGFloat, slotWidth: CGFloat, reusePin: Bool = false) {
         DebugLog.shared.diagnostic("item begin app=\(app.bundleId ?? "unknown") length=\(statusItem.length) subviews=\(statusItem.button?.subviews.count ?? 0) scale=\(statusItem.button?.window?.backingScaleFactor ?? 0)")
-		self.app = app
+        defer {
+            // Keep the existing native placement writes even when we skip painting.
+            statusItem.length = slotWidth
+            DebugLog.shared.diagnostic("item completed app=\(app.bundleId ?? "unknown") length=\(statusItem.length) subviews=\(statusItem.button?.subviews.count ?? 0)")
+        }
+        // Rebind clicks even when identical artwork now represents another process.
+        // A menu already open retains its own representedObject.
+        self.app = app
+        let button = statusItem.button
+        button?.setAccessibilityLabel(app.instanceNumber.map { "\(app.name), instance \($0)" } ?? app.name)
         let menuBarHeight: CGFloat = 22 // do not use NSApplication.shared.mainMenu?.menuBarHeight, it doesn't work on MBP 16 inch with notch, because the menu bar reports as bigger than the actual height it uses. 22 is a good fixed height.
         let imageSize = appIconSize // All apps use the shared size. Ethan rejected per-app fitting because it made one icon smaller; do not reintroduce app-specific sizing (task 01a1df78-3f6d-7231-854c-4a4206992d2e).
-		let newView = NSImageView(
-			frame: NSRect(
+		let frame = NSRect(
                 // Odd whole-number sizes can still produce half-point origins.
                 // Whole points align on both 1x and 2x displays without growing the image.
 				x: ((slotWidth - imageSize) / 2).rounded(),
 				y: (-(imageSize - menuBarHeight) / 2).rounded(),
 				width: imageSize, height: imageSize)
-		)
+
+        var next: PinnedArtwork?
+        if app.isPinned, let button = button, let window = button.window {
+            next = PinnedArtwork(url: app.bundleUrl, source: ObjectIdentifier(app.icon),
+                                 representations: app.icon.representations.map(ObjectIdentifier.init),
+                                 sourceSize: app.icon.size, template: app.icon.isTemplate,
+                                 instance: app.instanceNumber,
+                                 iconSize: imageSize, width: slotWidth, scale: window.backingScaleFactor,
+                                 appearance: button.effectiveAppearance.name,
+                                 appAppearance: NSApp.effectiveAppearance.name)
+            if reusePin, next == artwork, statusItem.length == slotWidth,
+               let view = installedView, view.image != nil,
+               button.subviews.first === view, view.frame == frame {
+                return
+            }
+        }
+        let newView = NSImageView(frame: frame)
 
         // Different entries can share an NSImage from macOS. Wrap its drawing
         // so drawing one entry cannot resize a neighbor's source image. Like
@@ -83,9 +125,6 @@ class MenuBarItem {
             let badgeView = NSImageView(frame: NSRect(x: ((slotWidth + imageSize) / 2 - badgeSize.width - 1).rounded(), y: ((imageSize - menuBarHeight) / 2 + 1).rounded(), width: badgeSize.width, height: badgeSize.height)) // Anchor to the visible menu-bar slot, since oversized app artwork extends above and below it.
             badgeView.image = badgeImage
             newView.addSubview(badgeView)
-            statusItem.button?.setAccessibilityLabel("\(app.name), instance \(instanceNumber)")
-        } else {
-            statusItem.button?.setAccessibilityLabel(app.name)
         }
 
 		if let existingSubview = statusItem.button?.subviews.first as? NSImageView {
@@ -94,12 +133,14 @@ class MenuBarItem {
 			statusItem.button?.addSubview(newView)
 		}
 
-		statusItem.length = slotWidth
-        DebugLog.shared.diagnostic("item completed app=\(app.bundleId ?? "unknown") length=\(statusItem.length) subviews=\(statusItem.button?.subviews.count ?? 0)")
+        installedView = newView
+        artwork = next
 	}
 
 	func reset() {
 		self.app = nil
+        installedView = nil
+        artwork = nil
         if let button = statusItem.button {
             button.setAccessibilityLabel(nil)
             for subview in button.subviews {

@@ -14,6 +14,7 @@ class OpenableApp {
 	public var appOpeningMethod: AppOpeningMethod? // should only have a value if the user explicitly set it
 	public var bundleId: String? // do NOT use to uniquely identify app. there can be multiple instances of the same app running
 	public var icon: NSImage
+    private(set) var isPinned = false // A running entry can have the very same URL and still have live artwork.
 	public var name: String
 	public var bundleUrl: URL
 	public var runningApplication: NSRunningApplication?
@@ -50,6 +51,7 @@ class OpenableApp {
 			appOpeningMethod: appOpeningMethod,
 			runningApplication: regularApp.runningApp
 		)
+        isPinned = true
 	}
 
 	convenience init(

@@ -23,6 +23,14 @@ protocol MenuBarItemsDelegate: AnyObject {
 }
 
 class MenuBarItems {
+    enum UpdateReason: String {
+        case startup, preferences
+        case modelChange = "model-change"
+        case activation = "application-activated"
+        case launch = "application-launched"
+        case quit = "application-terminated"
+    }
+
 	public weak var userPrefsDataSource: MenuBarItemsUserPrefsDataSource!
 	public weak var delegate: MenuBarItemsDelegate?
 
@@ -47,13 +55,13 @@ class MenuBarItems {
 	*/
 	func update(
 		openableApps: OpenableApps,
-        reason: String = "model-change"
+        reason: UpdateReason = .modelChange
  	) {
         updateSerial &+= 1
         let updateID = updateSerial
         // Breadcrumbs identify the last entered/completed mutation without
         // forcing layout. The AppKit-only crash stacks did not name our caller.
-        DebugLog.shared.diagnostic("update=\(updateID) begin reason=\(reason) apps=\(openableApps.apps.count) slots=\(items.count) width=\(userPrefsDataSource.itemSlotWidth) icon=\(userPrefsDataSource.appIconSize) preserveOrder=\(userPrefsDataSource.preserveAppOrder)", checkpoint: true)
+        DebugLog.shared.diagnostic("update=\(updateID) begin reason=\(reason.rawValue) apps=\(openableApps.apps.count) slots=\(items.count) width=\(userPrefsDataSource.itemSlotWidth) icon=\(userPrefsDataSource.appIconSize) preserveOrder=\(userPrefsDataSource.preserveAppOrder)", checkpoint: true)
 		DebugLog.shared.diagnostic("update=\(updateID) sorting existing slots=\(items.count)")
 		sortItems() // Sort existing windows once for efficiency. New native items have placeholder positions, so preserve their left-hand insertion order below until later updates.
         DebugLog.shared.diagnostic("update=\(updateID) sorted")
@@ -66,7 +74,7 @@ class MenuBarItems {
 			let item = items[index + offset]
             DebugLog.shared.diagnostic("update=\(updateID) slot=\(index + offset) show app=\(app.bundleId ?? "unknown")")
 			showItem(item: item)
-			item.update(for: app, appIconSize: userPrefsDataSource.appIconSize, slotWidth: userPrefsDataSource.itemSlotWidth)
+			item.update(for: app, appIconSize: userPrefsDataSource.appIconSize, slotWidth: userPrefsDataSource.itemSlotWidth, reusePin: reason == .activation)
 		}
 
 		// hide the leftmost items not being used (so the weird gap glitch is as left as possible)
