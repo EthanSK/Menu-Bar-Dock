@@ -10,13 +10,24 @@ and [producer-player](https://github.com/EthanSK/producer-player) release flows.
 The `Release` workflow (`.github/workflows/release.yml`) runs on:
 
 - pushes to `main` or `master` — produces a "rolling build" release tagged
-  `v<X.Y.Z>-build.<run_number>`. **Does not update appcast.xml**, so existing
+  `v<X.Y.Z>-build.<run_number>` if the version tag already exists. **Does not update appcast.xml**, so existing
   installs aren't offered the rolling build. Useful as a testing artifact.
-- pushes of a `v*` tag — produces a canonical release tagged `vX.Y.Z`.
+- pushes of a canonical `vX.Y.Z` tag — produces a canonical release tagged `vX.Y.Z`.
   **Updates appcast.xml on `gh-pages`** so existing installs auto-update.
-- manual `workflow_dispatch` from the Actions tab — same as a branch push.
+- manual `workflow_dispatch` from the Actions tab — follows the selected ref unless you choose a draft.
 
-Each release attaches:
+### Test a signed draft
+
+In Actions → Release → Run workflow, select a trusted branch or tag and
+check **Test a signed draft without publishing or updating users**.
+From the CLI, use `gh workflow run release.yml --ref <branch> -f draft_only=true`.
+Check the commit and SHA-256 in the run summary before testing the ZIP
+in Releases. Each attempt creates its own draft. The latest download and
+Sparkle feed stay unchanged. Use the normal release process to ship.
+
+### Public downloads
+
+Each public release attaches:
 
 - a versioned ZIP: `Menu-Bar-Dock-vX.Y.Z.zip`
 - a stable latest alias: `Menu-Bar-Dock-latest.zip`

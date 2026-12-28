@@ -15,6 +15,11 @@ name: Release
 # appcast commit.
 on:
   workflow_dispatch:
+    inputs:
+      draft_only:
+        description: "Test a signed draft without publishing or updating users"
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -106,7 +111,7 @@ jobs:
             core.setOutput('should_skip', 'false');
 
   release:
-    name: Build, notarize, publish
+    name: Build, notarize and package
     needs: check-tag-race
     if: needs.check-tag-race.outputs.should_skip != 'true'
     # Keep the release toolchain capable of targeting the supported older Macs.
@@ -221,10 +226,16 @@ jobs:
 
       - name: Prepare release metadata
         id: meta
+        env:
+          DRAFT_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.draft_only }}
         # Sets RELEASE_TAG, RELEASE_VERSION, RELEASE_BUILD_NUMBER,
         # ASSET_ZIP_FILENAME, RELEASE_NOTES_URL etc. into $GITHUB_ENV +
         # $GITHUB_OUTPUT.
         run: python3 scripts/prepare_release_metadata.py
+
+      - name: Stop if draft selection and release metadata disagree
+        if: inputs.draft_only && steps.meta.outputs.RELEASE_CHANNEL != 'draft'
+        run: exit 1
 
       - name: Build archive (ad-hoc signed)
         env:
@@ -424,7 +435,24 @@ jobs:
           fi
           echo "ed_signature=$ED_SIGNATURE" >> "$GITHUB_OUTPUT"
 
+      - name: Save signed test build as a draft
+        if: env.RELEASE_CHANNEL == 'draft'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP_PATH: ${{ steps.package.outputs.zip_path }}
+        run: |
+          set -euo pipefail
+          digest=$(shasum -a 256 "$ZIP_PATH" | cut -d ' ' -f1)
+          gh release create "$RELEASE_TAG" "$ZIP_PATH" --draft --target "$GITHUB_SHA" \
+            --title "$RELEASE_TITLE" \
+            --notes "Test build only. Commit $GITHUB_SHA. SHA-256 $digest."
+          gh release view "$RELEASE_TAG" --json isDraft,targetCommitish,assets \
+            | jq -e --arg sha "$GITHUB_SHA" --arg file "$ASSET_ZIP_FILENAME" \
+              '.isDraft and .targetCommitish == $sha and [.assets[].name] == [$file]'
+          echo "Draft $RELEASE_TAG · $GITHUB_SHA · SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Compose release body
+        if: env.RELEASE_CHANNEL != 'draft'
         run: |
           set -euo pipefail
           {
@@ -446,6 +474,7 @@ jobs:
           } > build.noindex/release-notes.md
 
       - name: Publish GitHub Release
+        if: env.RELEASE_CHANNEL != 'draft'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.RELEASE_TAG }}
