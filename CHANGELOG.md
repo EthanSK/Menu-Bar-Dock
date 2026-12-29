@@ -8,6 +8,10 @@ to be manually re-downloaded.
 
 ## [Unreleased]
 
+## [4.8.19] — 2026-12-29
+
+- Fix icons appearing in the wrong order at startup when macOS restores their positions. You no longer need to switch apps to put them back in order.
+
 ## [4.8.18] — 2026-12-28
 
 - Reduce CPU use when switching apps by reusing unchanged pinned icons and keeping custom icons in memory.
