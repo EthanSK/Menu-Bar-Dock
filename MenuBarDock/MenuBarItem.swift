@@ -66,6 +66,10 @@ class MenuBarItem {
             statusItem.length = slotWidth
             DebugLog.shared.diagnostic("item completed app=\(app.bundleId ?? "unknown") length=\(statusItem.length) subviews=\(statusItem.button?.subviews.count ?? 0)")
         }
+        assignContent(for: app, appIconSize: appIconSize, slotWidth: slotWidth, reusePin: reusePin)
+    }
+
+    func assignContent(for app: OpenableApp, appIconSize: CGFloat, slotWidth: CGFloat, reusePin: Bool) {
         // Rebind clicks even when identical artwork now represents another process.
         // A menu already open retains its own representedObject.
         self.app = app

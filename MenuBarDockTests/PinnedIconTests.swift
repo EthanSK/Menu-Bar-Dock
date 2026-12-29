@@ -176,3 +176,219 @@ extension MenuBarDockTests {
         XCTAssertNil(prefs.iconOverride(forAppAt: url))
     }
 }
+
+extension MenuBarDockTests {
+    private final class TestBar: MenuBarItems {
+        var placements = [ObjectIdentifier: Placement]()
+        var reads = 0
+
+        override func placement(of item: MenuBarItem) -> Placement? {
+            reads += 1
+            return placements[ObjectIdentifier(item)]
+        }
+
+        func place(_ xs: [Int?], width: Int = 30) {
+            placements.removeAll()
+            let occupied = items.filter { $0.app != nil }
+            XCTAssertEqual(xs.count, occupied.count)
+            for (item, x) in zip(occupied, xs) {
+                guard let x = x else { continue }
+                placements[ObjectIdentifier(item)] = Placement(screen: ObjectIdentifier(self),
+                    frame: NSRect(x: x, y: 0, width: width, height: 22))
+            }
+        }
+    }
+
+    private final class OrderFixture {
+        let prefs = UserPrefs()
+        let bar: TestBar
+        let model: OpenableApps
+        var occupied: [MenuBarItem] { bar.items.filter { $0.app != nil } }
+
+        init(_ count: Int, preserve: Bool = true) {
+            prefs.regularAppsUrls = []
+            prefs.preserveAppOrder = preserve
+            let running = RunningApps(userPrefsDataSource: prefs, runningApplications: [])
+            let pins = RegularApps(userPrefsDataSource: prefs)
+            model = OpenableApps(userPrefsDataSource: prefs, runningApps: running, regularApps: pins)
+            model.apps = (0..<count).map { i in
+                let pin = RegularApp(bundle: .main, icon: NSImage(size: NSSize(width: 24, height: 24)), name: "Pin \(i)")
+                pin.runningApp = RecordingRunningApplication()
+                return OpenableApp(regularApp: pin, appOpeningMethod: .launch)
+            }
+            bar = TestBar(userPrefsDataSource: prefs)
+            bar.update(openableApps: model, reason: .startup)
+        }
+
+        deinit {
+            bar.items.forEach { NSStatusBar.system.removeStatusItem($0.statusItem) }
+        }
+    }
+
+    private func finishPlacement() {
+        let done = expectation(description: "Default run-loop turn")
+        RunLoop.main.perform(inModes: [.default]) { done.fulfill() }
+        wait(for: [done], timeout: 2)
+    }
+
+    func testLateMoveRebindsOnlyChangedSlotsWithoutMovingSpareOrRetargetingAnOpenMenu() throws {
+        for preserve in [true, false] {
+            let fixture = OrderFixture(4, preserve: preserve)
+            let bar = fixture.bar
+            let slots = fixture.occupied
+            let spare = try XCTUnwrap(bar.items.first)
+            let oldViews = slots.map { $0.statusItem.button?.subviews.first }
+            let widths = bar.items.map { $0.statusItem.length }
+            let oldMenu = try XCTUnwrap(slots[2].makeDropdownMenu())
+            bar.place([0, 30, 60, 90])
+            finishPlacement()
+            bar.place([30, 60, 0, 90])
+            let window = try XCTUnwrap(slots[2].statusItem.button?.window)
+            NotificationCenter.default.post(name: NSWindow.didMoveNotification, object: window)
+            finishPlacement()
+            XCTAssertTrue(bar.items.first === spare)
+            XCTAssertNil(spare.app)
+            XCTAssertEqual(bar.items.map { $0.statusItem.length }, widths)
+            XCTAssertTrue(fixture.occupied.elementsEqual([slots[2], slots[0], slots[1], slots[3]], by: { $0 === $1 }))
+            for (i, item) in fixture.occupied.enumerated() {
+                XCTAssertTrue(item.app === fixture.model.apps[i])
+                XCTAssertEqual(item.statusItem.button?.accessibilityLabel(), "Pin \(i)")
+                XCTAssertEqual(slots[i].statusItem.button?.subviews.first === oldViews[i], i == 3)
+            }
+            let newMenu = try XCTUnwrap(slots[2].makeDropdownMenu())
+            for menu in [oldMenu, newMenu] {
+                menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.keyEquivalent == "q" }))
+            }
+            XCTAssertEqual(fixture.model.apps.map { ($0.runningApplication as? RecordingRunningApplication)?.quitCount }, [1, 0, 1, 0])
+            let settled = fixture.occupied.map { $0.statusItem.button?.subviews.first }
+            bar.reads = 0
+            for _ in 0..<30 {
+                NotificationCenter.default.post(name: NSWindow.didMoveNotification, object: window)
+            }
+            XCTAssertEqual(bar.reads, 0)
+            finishPlacement()
+            XCTAssertEqual(bar.reads, 4)
+            XCTAssertTrue(settled.elementsEqual(fixture.occupied.map { $0.statusItem.button?.subviews.first }, by: { $0 === $1 }))
+        }
+    }
+
+    func testHiddenTiedAndOverlappingSlotsStayBoundWhileOtherSlotsRecover() {
+        let fixture = OrderFixture(8)
+        let slots = fixture.occupied
+        let bar = fixture.bar
+        bar.place([nil, 0, 0, 28, 60, 150, 90, 120])
+        finishPlacement()
+        XCTAssertTrue(fixture.occupied.elementsEqual([0, 1, 2, 3, 4, 6, 7, 5].map { slots[$0] }, by: { $0 === $1 }))
+        XCTAssertTrue(fixture.occupied.compactMap { $0.app }.elementsEqual(fixture.model.apps, by: { $0 === $1 }))
+        bar.place([nil, nil, nil, nil, nil, nil, nil, nil])
+        bar.placementChanged(commandDrag: false)
+        finishPlacement()
+        XCTAssertEqual(Set(bar.items.map(ObjectIdentifier.init)).count, 9)
+        let beforeReveal = fixture.occupied
+        bar.place([210, 180, 150, 120, 90, 60, 30, 0])
+        bar.placementChanged(commandDrag: false)
+        finishPlacement()
+        XCTAssertTrue(fixture.occupied.elementsEqual(beforeReveal.reversed(), by: { $0 === $1 }))
+        XCTAssertTrue(fixture.occupied.compactMap { $0.app }.elementsEqual(fixture.model.apps, by: { $0 === $1 }))
+    }
+
+    func testTrackingKeepsClickTargetUntilTheDefaultRunLoopResumes() {
+        let fixture = OrderFixture(3)
+        let slots = fixture.occupied
+        let bar = fixture.bar
+        bar.place([0, 30, 60])
+        finishPlacement()
+        var tracked = false
+        RunLoop.main.perform(inModes: [.eventTracking]) {
+            bar.place([30, 60, 0])
+            bar.placementChanged(commandDrag: false)
+            RunLoop.main.perform(inModes: [.eventTracking]) {
+                tracked = true
+                XCTAssertTrue(slots[2].app === fixture.model.apps[2])
+            }
+        }
+        let deadline = Date(timeIntervalSinceNow: 1)
+        while !tracked && Date() < deadline {
+            RunLoop.main.run(mode: .eventTracking, before: deadline)
+        }
+        XCTAssertTrue(tracked)
+        finishPlacement()
+        XCTAssertTrue(slots[2].app === fixture.model.apps[0])
+    }
+
+    func testDisplayTransitionWaitsForComparableFramesAndUsesLatestBindings() {
+        let fixture = OrderFixture(3)
+        let bar = fixture.bar
+        let slots = fixture.occupied
+        bar.place([90, 60, 30])
+        bar.placements[ObjectIdentifier(slots[1])] = .init(screen: ObjectIdentifier(fixture), frame: NSRect(x: -30, y: 0, width: 30, height: 22))
+        finishPlacement()
+        XCTAssertTrue(slots.elementsEqual(fixture.occupied, by: { $0 === $1 }))
+        bar.placementChanged(commandDrag: false)
+        fixture.model.apps.reverse()
+        bar.update(openableApps: fixture.model, reason: .activation)
+        let refreshed = fixture.occupied
+        bar.place([-30, 0, -60])
+        finishPlacement()
+        XCTAssertTrue(fixture.occupied.elementsEqual([refreshed[2], refreshed[0], refreshed[1]], by: { $0 === $1 }))
+        XCTAssertTrue(fixture.occupied.compactMap { $0.app }.elementsEqual(fixture.model.apps, by: { $0 === $1 }))
+    }
+
+    func testPendingMoveSurvivesEmptyListAndRefillWithoutRevivingOldApps() {
+        let fixture = OrderFixture(4)
+        let bar = fixture.bar
+        let apps = fixture.model.apps
+        let ids = Set(bar.items.map(ObjectIdentifier.init))
+        bar.place([90, 60, 30, 0])
+        fixture.model.apps = []
+        bar.update(openableApps: fixture.model, reason: .preferences)
+        finishPlacement()
+        XCTAssertTrue(fixture.occupied.isEmpty)
+        XCTAssertTrue(bar.items.allSatisfy { $0.statusItem.button?.accessibilityLabel() == nil })
+        for count in 1...4 {
+            fixture.model.apps = Array(apps.suffix(count).reversed())
+            bar.update(openableApps: fixture.model, reason: .launch)
+            bar.place((0..<count).reversed().map { $0 * 30 })
+            bar.placementChanged(commandDrag: false)
+            finishPlacement()
+            XCTAssertEqual(Set(bar.items.map(ObjectIdentifier.init)), ids)
+            XCTAssertTrue(fixture.occupied.compactMap { $0.app }.elementsEqual(fixture.model.apps, by: { $0 === $1 }))
+        }
+    }
+
+    func testCommandDragCancelsAnAlreadyQueuedRepairUntilNextUpdate() {
+        let fixture = OrderFixture(3)
+        let bar = fixture.bar
+        let slots = fixture.occupied
+        bar.place([30, 60, 0])
+        bar.placementChanged(commandDrag: true)
+        bar.placementChanged(commandDrag: false)
+        finishPlacement()
+        XCTAssertTrue(fixture.occupied.elementsEqual(slots, by: { $0 === $1 }))
+        bar.update(openableApps: fixture.model, reason: .activation)
+        let refreshed = fixture.occupied
+        bar.place([30, 60, 0])
+        bar.placementChanged(commandDrag: false)
+        finishPlacement()
+        XCTAssertTrue(fixture.occupied.first === refreshed[2])
+    }
+
+    func testSharedAppReferenceCannotLoseASlotAndQueuedRepairDoesNotRetainOwner() {
+        weak var released: TestBar?
+        autoreleasepool {
+            let fixture = OrderFixture(3)
+            let bar = fixture.bar
+            released = bar
+            fixture.model.apps[1] = fixture.model.apps[0]
+            bar.update(openableApps: fixture.model, reason: .modelChange)
+            let ids = Set(bar.items.map(ObjectIdentifier.init))
+            bar.place([30, 60, 0])
+            finishPlacement()
+            XCTAssertEqual(ids, Set(bar.items.map(ObjectIdentifier.init)))
+            XCTAssertTrue(fixture.occupied.compactMap { $0.app }.elementsEqual(fixture.model.apps, by: { $0 === $1 }))
+            bar.placementChanged(commandDrag: false)
+        }
+        XCTAssertNil(released)
+        finishPlacement()
+    }
+}

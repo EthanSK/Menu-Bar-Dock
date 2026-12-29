@@ -525,14 +525,17 @@ extension MenuBarDockTests {
         for count in [3, 4, 2] {
             combined.apps = Array(applications.prefix(count))
             bar.update(openableApps: combined)
-            let deadline = Date(timeIntervalSinceNow: 3)
-            while Date() < deadline { // Wait for actual AppKit window placement, without adding a production timer or forcing layout.
+            // Native frames can still be empty after seven seconds. Test deadline only.
+            let deadline = Date(timeIntervalSinceNow: 15)
+            while Date() < deadline {
                 NSApp.updateWindows() // The isolated XCTest host supplies the window-update cycle normally driven by NSApplication.run.
                 let shown = bar.items.filter { $0.app != nil }.sorted { $0.position < $1.position }
-                if Set(shown.map { $0.position }).count == count && shown.compactMap({ $0.app?.id }) == combined.apps.map({ $0.id }) { break }
+                if shown.allSatisfy({ bar.placement(of: $0) != nil }) &&
+                    Set(shown.map { $0.position }).count == count && shown.compactMap({ $0.app?.id }) == combined.apps.map({ $0.id }) { break }
                 RunLoop.main.run(mode: .default, before: deadline) // Service queued native work; a nonblocking nextEvent call does not run queued RunLoop.perform blocks.
             }
             let shown = bar.items.filter { $0.app != nil }.sorted { $0.position < $1.position }
+            XCTAssertEqual(shown.compactMap { bar.placement(of: $0) }.count, count)
             XCTAssertEqual(Set(shown.map { $0.position }).count, count)
             XCTAssertEqual(shown.compactMap { $0.app?.id }, combined.apps.map { $0.id })
         }

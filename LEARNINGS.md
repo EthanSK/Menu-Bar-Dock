@@ -28,6 +28,22 @@ insertion order without new evidence. The final regression waits for the expecte
 order during initial layout, growth and shrinkage; a separate probe covers an
 overflowing list. Retain red/green traces and final receipts with the task evidence.
 
+### Restored positions can arrive after insertion (2026-12-29)
+
+With three real status items, a windowless launch of 4.8.18 displayed C A B
+for a model ordered A B C. Switching apps restored A B C. Native insertion
+still provides the first drawing. Follow later AppKit frame changes in the
+default run-loop mode and read the current bindings then. Some launches still
+had empty frames after seven seconds. A fixed startup timeout misses them.
+Rebind only distinct occupied slots on one screen, leaving lengths, the spare,
+and overlapping or hidden slots alone. Keep the icon, label and actions together.
+
+Check the native window frames as well as the labels. A crowded XCTest host
+returned several identical offscreen positions even on the unchanged release.
+Separately test restored positions in a normal application run loop without
+calling `updateWindows()`. Include a late move and a change of app list
+before the move is processed. Check Command-drag separately from restoration.
+
 ## Ingest accessory activation and validate table double-actions (2026-11-17)
 
 The accessory-app activation limitation recorded in the v4.7.5 post-mortem below

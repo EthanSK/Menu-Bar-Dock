@@ -36,13 +36,35 @@ class MenuBarItems {
 
 	private(set) var items: [MenuBarItem] // ordered left to right
     private var updateSerial: UInt64 = 0
+    private var observers = [NSObjectProtocol]()
+    private var placementQueued = false
+    private var manuallyPlaced = false
 
 	init(
 		userPrefsDataSource: MenuBarItemsUserPrefsDataSource
  	) {
 		self.userPrefsDataSource = userPrefsDataSource
 		items = []
-	}
+        let center = NotificationCenter.default
+        for name in [NSWindow.didMoveNotification, NSWindow.didChangeScreenNotification,
+                     NSWindow.didResizeNotification, NSWindow.didChangeOcclusionStateNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard let self = self, !self.manuallyPlaced, let window = note.object as? NSWindow else { return }
+                // A Command-click elsewhere must not cancel a pending layout.
+                // Found by Gemini 4 Neon. Fixed by GPT-6.3 Astra.
+                let dragging = name == NSWindow.didMoveNotification && NSEvent.pressedMouseButtons & 1 != 0 &&
+                    NSEvent.modifierFlags.contains(.command) && window.frame.minY <= NSEvent.mouseLocation.y &&
+                    NSEvent.mouseLocation.y < window.frame.maxY
+                guard (!self.placementQueued || dragging),
+                      self.items.contains(where: { $0.statusItem.button?.window === window }) else { return }
+                self.placementChanged(commandDrag: dragging)
+            })
+        }
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
 
 	/*
 	KNOWN ISSUE: After opening some apps, then closing some, there will be a gap of
@@ -57,6 +79,7 @@ class MenuBarItems {
 		openableApps: OpenableApps,
         reason: UpdateReason = .modelChange
  	) {
+        manuallyPlaced = false
         updateSerial &+= 1
         let updateID = updateSerial
         // Breadcrumbs identify the last entered/completed mutation without
@@ -87,9 +110,78 @@ class MenuBarItems {
         DebugLog.shared.diagnostic("update=\(updateID) completed slots=\(items.count)", checkpoint: true)
 	}
 
+    func placementChanged(commandDrag: Bool) {
+        // Command-dragged icons keep their order until the next ordinary app update.
+        if commandDrag { manuallyPlaced = true }
+        guard !manuallyPlaced, !placementQueued else { return }
+        placementQueued = true
+        // Let AppKit finish button and menu tracking. Never capture a previous list.
+        RunLoop.main.perform(inModes: [.default]) { [weak self] in
+            guard let self = self else { return }
+            self.placementQueued = false
+            guard !self.manuallyPlaced else { return }
+            self.reconcilePlacement()
+        }
+    }
+
+    struct Placement {
+        let screen: ObjectIdentifier
+        let frame: NSRect
+    }
+
+    func placement(of item: MenuBarItem) -> Placement? {
+        guard let window = item.statusItem.button?.window, window.isVisible, !window.frame.isEmpty,
+              let screen = window.screen, screen.frame.contains(window.frame) else { return nil }
+        return Placement(screen: ObjectIdentifier(screen), frame: window.frame)
+    }
+
+    private func reconcilePlacement() {
+        // Misplaced icons: macOS can move slots *after* we fill them. Keep the app
+        // order and change only bindings, without touching lengths or the spare.
+        // Found and fixed by GPT-6.3 Astra.
+        guard let prefs = userPrefsDataSource else { return }
+        var visible: [(index: Int, bounds: NSRect)] = []
+        var display: ObjectIdentifier?
+        for (index, item) in items.enumerated() where item.app != nil {
+            guard let placement = placement(of: item) else { continue }
+            if let display = display, placement.screen != display { return }
+            display = placement.screen
+            visible.append((index, placement.frame))
+        }
+        guard zip(visible, visible.dropFirst()).contains(where: { $0.bounds.minX > $1.bounds.minX }) else { return }
+
+        // Overflow can stack windows on one edge. Leave every overlapping
+        // binding in place, including nested or partially overlapping frames.
+        let ordered = visible.sorted { $0.bounds.minX < $1.bounds.minX }
+        var rightEdge = -CGFloat.infinity
+        var distinct = [Int]()
+        for (i, slot) in ordered.enumerated() {
+            let nextEdge = i + 1 < ordered.count ? ordered[i + 1].bounds.minX : CGFloat.infinity
+            if slot.bounds.minX >= rightEdge && slot.bounds.maxX <= nextEdge {
+                distinct.append(slot.index)
+            }
+            rightEdge = max(rightEdge, slot.bounds.maxX)
+        }
+
+        // Snapshot the whole permutation before the first rebind changes an app.
+        let changes = zip(distinct.sorted(), distinct).compactMap { rank, source -> (Int, MenuBarItem, OpenableApp)? in
+            guard rank != source, let app = items[rank].app else { return nil }
+            return (rank, items[source], app)
+        }
+        guard !changes.isEmpty else { return }
+        DebugLog.shared.diagnostic("update=\(updateSerial) placement changed=\(changes.count) slots=\(items.count)")
+        for (rank, item, _) in changes { items[rank] = item }
+        for (_, item, app) in changes {
+            item.assignContent(for: app, appIconSize: prefs.appIconSize,
+                               slotWidth: prefs.itemSlotWidth, reusePin: false)
+        }
+    }
+
 	private func createEnoughStatusItems(openableApps: OpenableApps) {
 		let origItemCount = items.count
-		for index in 0...openableApps.apps.count where index >= origItemCount { // we loop to count not count - 1 so the sort order is always correct as it has sorted one item in advance. https://trello.com/c/Jz312bga
+        guard origItemCount <= openableApps.apps.count else { return }
+        placementChanged(commandDrag: false)
+		for _ in origItemCount...openableApps.apps.count { // we loop to count not count - 1 so the sort order is always correct as it has sorted one item in advance. https://trello.com/c/Jz312bga
 			let statusItem = NSStatusBar.system.statusItem(withLength: userPrefsDataSource.itemSlotWidth)
 			let item = MenuBarItem(
 				statusItem: statusItem,
