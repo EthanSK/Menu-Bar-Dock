@@ -33,6 +33,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastDisplayDiagnosticUptime: TimeInterval = -1
     private var displayDiagnosticCount: UInt64 = 0
 
+    // A hosted unit test supplies its own Dock. A second set of live icons
+    // pushes test items offscreen and would read and save real preferences.
+    // Found and fixed by GPT-6.3 Astra.
+    private var isUnitTestHost: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil &&
+            NSClassFromString("XCTestCase") != nil
+        #else
+        return false
+        #endif
+    }
+
 	// Sparkle's standard updater controller — must be a long-lived property so
 	// Sparkle's background scheduler stays alive for the whole app session.
 	// `startingUpdater: true` kicks off the first update check immediately on
@@ -48,6 +60,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 	}()
 
 	func applicationDidFinishLaunching(_ aNotification: Notification) {
+        guard !isUnitTestHost else { return }
         installDisplayDiagnostics()
 		initApp()
 		setupLaunchAtLogin()
@@ -59,6 +72,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 	}
 
 	func applicationWillTerminate(_ aNotification: Notification) {
+        guard !isUnitTestHost else { return }
 		userPrefs.save()
         DebugLog.shared.finishSession()
 	}

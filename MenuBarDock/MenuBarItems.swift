@@ -39,6 +39,7 @@ class MenuBarItems {
     private var observers = [NSObjectProtocol]()
     private var placementQueued = false
     private var manuallyPlaced = false
+    private weak var hoveredButton: NSTrackingArea?
 
 	init(
 		userPrefsDataSource: MenuBarItemsUserPrefsDataSource
@@ -49,15 +50,10 @@ class MenuBarItems {
         for name in [NSWindow.didMoveNotification, NSWindow.didChangeScreenNotification,
                      NSWindow.didResizeNotification, NSWindow.didChangeOcclusionStateNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                guard let self = self, !self.manuallyPlaced, let window = note.object as? NSWindow else { return }
-                // A Command-click elsewhere must not cancel a pending layout.
-                // Found by Gemini 4 Neon. Fixed by GPT-6.3 Astra.
-                let dragging = name == NSWindow.didMoveNotification && NSEvent.pressedMouseButtons & 1 != 0 &&
-                    NSEvent.modifierFlags.contains(.command) && window.frame.minY <= NSEvent.mouseLocation.y &&
-                    NSEvent.mouseLocation.y < window.frame.maxY
-                guard (!self.placementQueued || dragging),
+                guard let self = self, !self.manuallyPlaced, !self.placementQueued,
+                      let window = note.object as? NSWindow,
                       self.items.contains(where: { $0.statusItem.button?.window === window }) else { return }
-                self.placementChanged(commandDrag: dragging)
+                self.placementChanged()
             })
         }
     }
@@ -110,9 +106,24 @@ class MenuBarItems {
         DebugLog.shared.diagnostic("update=\(updateID) completed slots=\(items.count)", checkpoint: true)
 	}
 
-    func placementChanged(commandDrag: Bool) {
-        // Command-dragged icons keep their order until the next ordinary app update.
-        if commandDrag { manuallyPlaced = true }
+    @objc private func mouseEntered(_ event: NSEvent) {
+        hoveredButton = event.trackingArea
+    }
+
+    @objc private func mouseExited(_ event: NSEvent) {
+        guard let area = event.trackingArea, area === hoveredButton else { return }
+        hoveredButton = nil
+        // A slot move may arrive only after mouse-up. The exit event itself can
+        // lack Command, so check the live input state as the pointer leaves.
+        // Found by Opus 5.6, Fable 5.2 and Gemini 4 Neon. Fixed by GPT-6.3 Astra.
+        buttonExited(buttons: NSEvent.pressedMouseButtons, modifiers: NSEvent.modifierFlags)
+    }
+
+    func buttonExited(buttons: Int, modifiers: NSEvent.ModifierFlags) {
+        if buttons & 1 != 0 && modifiers.contains(.command) { manuallyPlaced = true }
+    }
+
+    func placementChanged() {
         guard !manuallyPlaced, !placementQueued else { return }
         placementQueued = true
         // Let AppKit finish button and menu tracking. Never capture a previous list.
@@ -180,7 +191,7 @@ class MenuBarItems {
 	private func createEnoughStatusItems(openableApps: OpenableApps) {
 		let origItemCount = items.count
         guard origItemCount <= openableApps.apps.count else { return }
-        placementChanged(commandDrag: false)
+        placementChanged()
 		for _ in origItemCount...openableApps.apps.count { // we loop to count not count - 1 so the sort order is always correct as it has sorted one item in advance. https://trello.com/c/Jz312bga
 			let statusItem = NSStatusBar.system.statusItem(withLength: userPrefsDataSource.itemSlotWidth)
 			let item = MenuBarItem(
@@ -188,6 +199,11 @@ class MenuBarItems {
                 userPrefsDataSource: self
  			)
 			item.delegate = self
+            // Track only our own buttons. Leave enabledDuringMouseDrag off so
+            // a drag starting elsewhere doesn't count as manual placement.
+            // Found by Gemini 4 Neon. Fixed by GPT-6.3 Astra.
+            statusItem.button?.addTrackingArea(NSTrackingArea(rect: .zero,
+                options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
 			items.insert(item, at: 0) // New native status items appear to the left. Never remove existing items, which would reset user-defined placement; only add and reuse slots.
 		}
 	}

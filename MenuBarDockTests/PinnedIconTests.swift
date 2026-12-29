@@ -281,12 +281,12 @@ extension MenuBarDockTests {
         XCTAssertTrue(fixture.occupied.elementsEqual([0, 1, 2, 3, 4, 6, 7, 5].map { slots[$0] }, by: { $0 === $1 }))
         XCTAssertTrue(fixture.occupied.compactMap { $0.app }.elementsEqual(fixture.model.apps, by: { $0 === $1 }))
         bar.place([nil, nil, nil, nil, nil, nil, nil, nil])
-        bar.placementChanged(commandDrag: false)
+        bar.placementChanged()
         finishPlacement()
         XCTAssertEqual(Set(bar.items.map(ObjectIdentifier.init)).count, 9)
         let beforeReveal = fixture.occupied
         bar.place([210, 180, 150, 120, 90, 60, 30, 0])
-        bar.placementChanged(commandDrag: false)
+        bar.placementChanged()
         finishPlacement()
         XCTAssertTrue(fixture.occupied.elementsEqual(beforeReveal.reversed(), by: { $0 === $1 }))
         XCTAssertTrue(fixture.occupied.compactMap { $0.app }.elementsEqual(fixture.model.apps, by: { $0 === $1 }))
@@ -301,7 +301,7 @@ extension MenuBarDockTests {
         var tracked = false
         RunLoop.main.perform(inModes: [.eventTracking]) {
             bar.place([30, 60, 0])
-            bar.placementChanged(commandDrag: false)
+            bar.placementChanged()
             RunLoop.main.perform(inModes: [.eventTracking]) {
                 tracked = true
                 XCTAssertTrue(slots[2].app === fixture.model.apps[2])
@@ -324,7 +324,7 @@ extension MenuBarDockTests {
         bar.placements[ObjectIdentifier(slots[1])] = .init(screen: ObjectIdentifier(fixture), frame: NSRect(x: -30, y: 0, width: 30, height: 22))
         finishPlacement()
         XCTAssertTrue(slots.elementsEqual(fixture.occupied, by: { $0 === $1 }))
-        bar.placementChanged(commandDrag: false)
+        bar.placementChanged()
         fixture.model.apps.reverse()
         bar.update(openableApps: fixture.model, reason: .activation)
         let refreshed = fixture.occupied
@@ -349,11 +349,31 @@ extension MenuBarDockTests {
             fixture.model.apps = Array(apps.suffix(count).reversed())
             bar.update(openableApps: fixture.model, reason: .launch)
             bar.place((0..<count).reversed().map { $0 * 30 })
-            bar.placementChanged(commandDrag: false)
+            bar.placementChanged()
             finishPlacement()
             XCTAssertEqual(Set(bar.items.map(ObjectIdentifier.init)), ids)
             XCTAssertTrue(fixture.occupied.compactMap { $0.app }.elementsEqual(fixture.model.apps, by: { $0 === $1 }))
         }
+    }
+
+    func testButtonTrackingIgnoresOtherDragsAndCommandWithoutTheLeftButton() throws {
+        let fixture = OrderFixture(3)
+        let bar = fixture.bar
+        let slots = fixture.occupied
+        for slot in slots {
+            let button = try XCTUnwrap(slot.statusItem.button)
+            let areas = button.trackingAreas.filter { $0.owner as? MenuBarItems === bar }
+            XCTAssertEqual(areas.count, 1)
+            let area = try XCTUnwrap(areas.first)
+            XCTAssertTrue(area.options.contains([.activeAlways, .inVisibleRect, .mouseEnteredAndExited]))
+            XCTAssertFalse(area.options.contains(.enabledDuringMouseDrag))
+        }
+        bar.place([30, 60, 0])
+        bar.buttonExited(buttons: 1, modifiers: [])
+        bar.buttonExited(buttons: 0, modifiers: .command)
+        bar.buttonExited(buttons: 2, modifiers: .command)
+        finishPlacement()
+        XCTAssertTrue(fixture.occupied.first === slots[2])
     }
 
     func testCommandDragCancelsAnAlreadyQueuedRepairUntilNextUpdate() {
@@ -361,14 +381,14 @@ extension MenuBarDockTests {
         let bar = fixture.bar
         let slots = fixture.occupied
         bar.place([30, 60, 0])
-        bar.placementChanged(commandDrag: true)
-        bar.placementChanged(commandDrag: false)
+        bar.buttonExited(buttons: 1, modifiers: .command)
+        bar.placementChanged()
         finishPlacement()
         XCTAssertTrue(fixture.occupied.elementsEqual(slots, by: { $0 === $1 }))
         bar.update(openableApps: fixture.model, reason: .activation)
         let refreshed = fixture.occupied
         bar.place([30, 60, 0])
-        bar.placementChanged(commandDrag: false)
+        bar.placementChanged()
         finishPlacement()
         XCTAssertTrue(fixture.occupied.first === refreshed[2])
     }
@@ -386,7 +406,7 @@ extension MenuBarDockTests {
             finishPlacement()
             XCTAssertEqual(ids, Set(bar.items.map(ObjectIdentifier.init)))
             XCTAssertTrue(fixture.occupied.compactMap { $0.app }.elementsEqual(fixture.model.apps, by: { $0 === $1 }))
-            bar.placementChanged(commandDrag: false)
+            bar.placementChanged()
         }
         XCTAssertNil(released)
         finishPlacement()

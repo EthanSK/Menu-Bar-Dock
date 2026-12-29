@@ -44,6 +44,14 @@ Separately test restored positions in a normal application run loop without
 calling `updateWindows()`. Include a late move and a change of app list
 before the move is processed. Check Command-drag separately from restoration.
 
+Button tracking caught Command with the left button down even when a move
+notification arrived after release. The exit event itself lacked Command,
+so read the live modifier state on exit. A system-pointer drag that springs
+back is inconclusive for persistent placement. Record both the native positions
+and which app each button still represents before and after the next refresh.
+Run the native layout test on a screen with room for the whole fixture. Even
+in a fresh test process, a crowded menu bar can give two slots the same x.
+
 ## Ingest accessory activation and validate table double-actions (2026-11-17)
 
 The accessory-app activation limitation recorded in the v4.7.5 post-mortem below
